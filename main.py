@@ -97,6 +97,42 @@ def is_rar(file_path):
     return False
 
 
+PART_RAR_RE = re.compile(r"^(.*)\.part(\d+)\.rar$", re.IGNORECASE)
+OLD_RAR_RE = re.compile(r"^(.*)\.(rar|[r-z]\d{2,3})$", re.IGNORECASE)
+SPLIT_ZIP_RE = re.compile(r"^(.*)\.z(\d{2,3})$", re.IGNORECASE)
+
+
+def rar_volume_order(ext):
+    if ext == ".rar":
+        return -1
+    if ext[1].isalpha():
+        # .r00-.z99: letters advance after every 100 volumes
+        return (ord(ext[1]) - ord("r")) * 100 + int(ext[2:])
+    return int(ext[1:])  # legacy .r100-.r999
+
+
+def archive_sets(archives):
+    """Group archive volumes; the first file of each group is the volume to extract."""
+    groups = {}
+    for file in archives:
+        directory, name = os.path.split(file)
+        base, ext = os.path.splitext(name)
+        ext = ext.lower()
+        rar = is_rar(file)
+        match = PART_RAR_RE.match(name) if rar else None
+        if match:
+            key, order = (directory, "part", match.group(1).lower()), int(match.group(2))
+        elif rar and OLD_RAR_RE.match(name):
+            key, order = (directory, "old", base.lower()), rar_volume_order(ext)
+        elif not rar and (ext == ".zip" or SPLIT_ZIP_RE.match(name)):
+            key = (directory, "zip", base.lower())
+            order = -1 if ext == ".zip" else int(ext[2:])
+        else:
+            key, order = (file,), 0
+        groups.setdefault(key, []).append((order, file))
+    return [[file for _, file in sorted(members)] for members in groups.values()]
+
+
 def get_full_path(directory, filename):
     return os.path.join(directory, filename)
 
@@ -225,7 +261,8 @@ def main():
             status = 1
             return
 
-        for file in archives:
+        for archive_set in archive_sets(archives):
+            file = archive_set[0]
             print("[INFO] Extracting %s" % file)
             sys.stdout.flush()
 
@@ -240,7 +277,7 @@ def main():
                 retcode = subprocess.call(cmd, shell=True)
                 if retcode == 0 or retcode == 10:
                     print("[INFO] Extract Successful")
-                    extracted.append(file)
+                    extracted.extend(archive_set)
                     extract = 1
                 else:
                     print("[ERROR] Extract failed, Returncode %d" % retcode)
