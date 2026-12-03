@@ -33,6 +33,7 @@ try:
         is_rar_volume_ext,
         is_archive,
         is_rar,
+        archive_sets,
     )
 except ImportError:
     is_seven_zip_ext = None
@@ -40,6 +41,7 @@ except ImportError:
     is_rar_volume_ext = None
     is_archive = None
     is_rar = None
+    archive_sets = None
 
 
 
@@ -270,12 +272,13 @@ class Tests(unittest.TestCase):
         for zip in test_partitioned_zips:
             shutil.copyfile(f"{test_data_dir}/{zip}", f"{tmp_dir}/{zip}")
 
-        [_, code, _] = run_script()
+        [out, code, _] = run_script()
 
         self.assertEqual(code, SUCCESS)
+        self.assertEqual(out.count("[INFO] Executing command"), 1, out)
 
         for file in test_partitioned_zips:
-            self.assertFalse(os.path.exists(file))
+            self.assertFalse(os.path.exists(os.path.join(tmp_dir, file)))
 
         for file in test_partitioned_result_files:
             self.assertTrue(os.path.exists(file))
@@ -292,12 +295,13 @@ class Tests(unittest.TestCase):
         for rar in test_partitioned_rars:
             shutil.copyfile(f"{test_data_dir}/{rar}", f"{tmp_dir}/{rar}")
 
-        [_, code, _] = run_script()
+        [out, code, _] = run_script()
 
         self.assertEqual(code, SUCCESS)
+        self.assertEqual(out.count("[INFO] Executing command"), 1, out)
 
         for file in test_partitioned_rars:
-            self.assertFalse(os.path.exists(file))
+            self.assertFalse(os.path.exists(os.path.join(tmp_dir, file)))
 
         for file in test_partitioned_result_files:
             self.assertTrue(os.path.exists(file))
@@ -379,6 +383,33 @@ class Tests(unittest.TestCase):
         self.assertFalse(is_rar("archive.gz"))
         self.assertFalse(is_rar("archive.bz2"))
         self.assertFalse(is_rar("archive.xz"))
+
+    def test_archive_sets_grouping(self):
+        self.assertIsNotNone(archive_sets, "archive_sets should be defined in main.py")
+
+        files = [
+            "/d/name.part10.rar", "/d/name.part2.rar", "/d/name.part1.rar",
+            "/d/old.rar", "/d/old.r00", "/d/old.r99", "/d/old.s00",
+            "/d/split.zip", "/d/split.z01", "/d/split.z02",
+            "/d/other.7z", "/d/other.rar",
+        ]
+        sets = {group[0]: group for group in archive_sets(files)}
+
+        self.assertEqual(
+            sets["/d/name.part1.rar"],
+            ["/d/name.part1.rar", "/d/name.part2.rar", "/d/name.part10.rar"],
+        )
+        self.assertEqual(
+            sets["/d/old.rar"],
+            ["/d/old.rar", "/d/old.r00", "/d/old.r99", "/d/old.s00"],
+        )
+        self.assertEqual(
+            sets["/d/split.zip"],
+            ["/d/split.zip", "/d/split.z01", "/d/split.z02"],
+        )
+        self.assertEqual(sets["/d/other.7z"], ["/d/other.7z"])
+        self.assertEqual(sets["/d/other.rar"], ["/d/other.rar"])
+        self.assertEqual(len(sets), 5)
 
     def test_tar_gz_recursive_unpack(self):
         if os.path.exists(tmp_dir):
